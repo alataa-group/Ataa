@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>مجموعة العطاء التجارية</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600&family=Reem+Kufi:wght@600&display=swap">
+<style>
+:root{color-scheme:light;--bg:#f7f5f0;--card:#fff;--ink:#0c1b33;--muted:#5d6678;--line:#ddd5c2;--accent:#0c1b33;--on:#fff;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#081224;--card:#101f3a;--ink:#f5ecd7;--muted:#aab4c8;--line:#2b3d5e;--accent:#d4ae57;--on:#0c1b33}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#081224;--card:#101f3a;--ink:#f5ecd7;--muted:#aab4c8;--line:#2b3d5e;--accent:#d4ae57;--on:#0c1b33}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,Tahoma,sans-serif;line-height:1.7}
+main{max-width:30rem;margin:auto;padding:1rem}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:1rem;margin-bottom:.8rem}
+input,button{width:100%;font:inherit;padding:.65rem;margin:.3rem 0;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+button{background:var(--accent);color:var(--on);border:0;cursor:pointer}
+button.alt{background:transparent;color:var(--accent);border:1px solid var(--accent)}
+h1,h2,h3{margin:.3rem 0}.m{color:var(--muted)}
+progress{width:100%;accent-color:var(--accent)}
+body{font-family:Cairo,Tahoma,sans-serif}
+.hero{background:#0c1b33;color:#f5ecd7;border:2px solid #c9a24b;border-radius:160px 160px 16px 16px;text-align:center;padding:3rem 1rem 1.5rem;margin-bottom:1rem}
+.hero h1{font-family:"Reem Kufi",Cairo,sans-serif;font-size:2.2rem;line-height:1.5;color:#e6c46e}
+.hero a{display:block;text-decoration:none;border:1px solid #c9a24b;border-radius:8px;padding:.6rem;margin-top:.6rem;color:#f5ecd7}
+.hero a.wa{background:#c9a24b;color:#0c1b33;font-weight:600}
+.card{border-top:3px solid #c9a24b}
+</style>
+</head>
+<body>
+<main id="app"></main>
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-app.js";
+import {getAuth,signInWithEmailAndPassword,createUserWithEmailAndPassword,onAuthStateChanged,signOut} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-auth.js";
+import {getFirestore,doc,getDoc,getDocs,setDoc,updateDoc,collection,arrayUnion} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-firestore.js";
+const cfg={apiKey:"AIzaSyDUrVYMFolGGiK0Vq1tT_0N20YaCGSmLcw",authDomain:"ataa-group.firebaseapp.com",projectId:"ataa-group",storageBucket:"ataa-group.firebasestorage.app",messagingSenderId:"126457455554",appId:"1:126457455554:web:df0ec92c3d0a58ec612c5b"};
+const fb=initializeApp(cfg),auth=getAuth(fb),db=getFirestore(fb);
+const maker=getAuth(initializeApp(cfg,'maker'));
+const app=document.getElementById('app'),$=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"]/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[x]));
+const digits=s=>s.trim().replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d));
+const mail=ph=>digits(ph)+'@ataa-group.firebaseapp.com';
+const num=n=>Number(n).toLocaleString('en-US')+' د.ع';
+const paid=c=>c.p.reduce((a,x)=>a+x.a,0);
+const msg=t=>{const m=$('msg');if(m)m.textContent=t};
+let list=[];
+const HERO=`<header class="hero"><h1>مجموعة العطاء التجارية</h1>
+<p>للبيع بالنقد والتقسيط</p>
+<p>العراق، المثنى، قضاء المجد، منطقة أبو عواني</p>
+<a class="wa" href="https://wa.me/9647810177759" target="_blank" rel="noopener">راسلنا على واتساب</a>
+<a href="tel:07810177759">اتصل: <bdi dir="ltr">07810177759</bdi></a></header>`;
+function home(){
+app.innerHTML=HERO+`<div class="card"><h2>تسجيل الدخول</h2>
+<input id="u" dir="ltr" placeholder="رقم الهاتف أو الإيميل"><input id="pw" type="password" placeholder="الرمز السري">
+<button id="go">دخول</button><p id="msg" role="alert"></p></div>`;
+$('go').onclick=async()=>{const u=$('u').value.trim();msg('لحظة...');
+try{await signInWithEmailAndPassword(auth,u.includes('@')?u:mail(u),$('pw').value)}catch(e){msg('الدخول ما نجح. تأكد من الرقم والرمز والإنترنت')}};
+}
+function details(c,edit){
+const rest=c.total-paid(c);
+return `<div class="card"><h2>${esc(c.name)}</h2><div class="m">${esc(c.item)} - <bdi>${esc(c.ph)}</bdi></div>
+<p>المبلغ الكلي: ${num(c.total)}<br>الواصل: ${num(paid(c))}<br><b>الباقي: ${num(rest)}</b><br>القسط الشهري: ${num(c.m)}</p>
+<progress max="${c.total}" value="${paid(c)}"></progress><h3>الدفعات</h3>
+${c.p.map((x,j)=>`<div>${esc(x.d)}: ${num(x.a)}${edit?`<button class="alt" data-share="${c.id}" data-j="${j}">مشاركة الوصل</button>`:''}</div>`).join('')||'<div class="m">ماكو دفعات بعد</div>'}
+${edit?`<input id="a-${c.id}" type="number" placeholder="مبلغ الدفعة"><button data-pay="${c.id}">تسجيل دفعة</button>`:''}</div>`;
+}
+const out='<button class="alt" id="out">خروج</button>';
+function bindOut(){$('out').onclick=()=>signOut(auth)}
+function owner(){
+app.innerHTML=`<h1>لوحة صاحب المحل</h1><div class="card"><h2>زبون جديد</h2>
+<input id="n" placeholder="اسم الزبون"><input id="t" type="tel" placeholder="رقم الهاتف">
+<input id="k" placeholder="رمز الزبون (6 خانات أو أكثر)"><input id="it" placeholder="البضاعة">
+<input id="tot" type="number" placeholder="المبلغ الكلي"><input id="mo" type="number" placeholder="القسط الشهري">
+<button id="add">إضافة الزبون</button><p id="msg" role="alert"></p></div>${list.map(c=>details(c,true)).join('')}${out}`;
+bindOut();$('add').onclick=add;
+app.querySelectorAll('[data-pay]').forEach(b=>b.onclick=()=>pay(b));
+app.querySelectorAll('[data-share]').forEach(b=>b.onclick=()=>share(list.find(c=>c.id===b.dataset.share),+b.dataset.j));
+}
+async function load(){list=(await getDocs(collection(db,'customers'))).docs.map(d=>({id:d.id,...d.data()}));owner()}
+async function add(){
+const c={name:$('n').value.trim(),ph:digits($('t').value),item:$('it').value,total:+$('tot').value,m:+$('mo').value,p:[]},k=$('k').value;
+if(!c.name||!c.ph||k.length<6||!(c.total>0))return msg('املأ الاسم والهاتف والمبلغ، والرمز 6 خانات على الأقل');
+$('add').disabled=true;
+try{const r=await createUserWithEmailAndPassword(maker,mail(c.ph),k);await setDoc(doc(db,'customers',r.user.uid),c);await signOut(maker);await load()}
+catch(e){$('add').disabled=false;msg(e.code==='auth/email-already-in-use'?'هذا الرقم مسجل مسبقاً':'ما انحفظ: '+e.code)}
+}
+async function pay(b){
+const c=list.find(x=>x.id===b.dataset.pay),a=+$('a-'+c.id).value;
+if(!(a>0)||a>c.total-paid(c))return alert('المبلغ غير صحيح');
+b.disabled=true;
+try{await updateDoc(doc(db,'customers',c.id),{p:arrayUnion({a,d:new Date().toLocaleDateString('en-GB'),t:Date.now()})});await load()}
+catch(e){b.disabled=false;alert('ما انحفظت الدفعة')}
+}
+function share(c,j){
+const x=c.p[j],upto=c.p.slice(0,j+1).reduce((a,y)=>a+y.a,0);
+const v=document.createElement('canvas');v.width=800;v.height=700;
+const g=v.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,800,700);
+g.fillStyle='#14302a';g.direction='rtl';g.textAlign='right';g.font='bold 44px Tahoma,sans-serif';
+g.fillText('مجموعة العطاء التجارية',740,70);g.font='30px Tahoma,sans-serif';g.fillText('وصل دفعة قسط - 07810177759',740,120);g.font='32px Tahoma,sans-serif';
+['الزبون: '+c.name,'البضاعة: '+c.item,'التاريخ: '+x.d,'مبلغ الدفعة: '+num(x.a),'المبلغ الكلي: '+num(c.total),'الواصل: '+num(upto),'الباقي: '+num(c.total-upto)]
+.forEach((t,k)=>g.fillText(t,740,180+k*68,680));
+v.toBlob(async b=>{
+const name='wasl.png',f=new File([b],name,{type:'image/png'});
+try{if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f]});return}}
+catch(e){if(e.name==='AbortError')return}
+try{const d=window.claude&&await window.claude.use('downloads');
+if(d){await d.save({filename:name,data:b});return}}catch(e){return}
+const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;a.click();
+});
+}
+
+onAuthStateChanged(auth,async user=>{
+if(!user)return home();
+try{const d=await getDoc(doc(db,'customers',user.uid));
+if(d.exists()){app.innerHTML=details({id:d.id,...d.data()},false)+out;bindOut()}else await load()}
+catch(e){await signOut(auth);setTimeout(()=>msg('ما گدرنا نفتح الحساب'),100)}
+});
+</script>
+</body>
+</html>
