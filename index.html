@@ -34,7 +34,7 @@ table{width:100%;border-collapse:collapse;font-size:.85rem}td,th{border:1px soli
 <script type="module">
 import {initializeApp} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-app.js";
 import {getAuth,signInWithEmailAndPassword,createUserWithEmailAndPassword,onAuthStateChanged,signOut} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-auth.js";
-import {getFirestore,doc,getDoc,getDocs,setDoc,updateDoc,deleteDoc,collection,arrayUnion} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-firestore.js";
+import {getFirestore,doc,getDoc,getDocs,setDoc,updateDoc,deleteDoc,collection,onSnapshot,arrayUnion} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-firestore.js";
 const cfg={apiKey:"AIzaSyDUrVYMFolGGiK0Vq1tT_0N20YaCGSmLcw",authDomain:"ataa-group.firebaseapp.com",projectId:"ataa-group",storageBucket:"ataa-group.firebasestorage.app",messagingSenderId:"126457455554",appId:"1:126457455554:web:df0ec92c3d0a58ec612c5b"};
 const fb=initializeApp(cfg),auth=getAuth(fb),db=getFirestore(fb);
 const maker=getAuth(initializeApp(cfg,'maker'));
@@ -42,6 +42,13 @@ const app=document.getElementById('app'),$=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"]/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[x]));
 const digits=s=>s.trim().replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d));
 const mail=ph=>digits(ph)+'@ataa-group.firebaseapp.com';
+const codeMail=async(ph,k)=>{const h=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(digits(ph)+':'+k));
+return mail(digits(ph)+'.'+[...new Uint8Array(h)].slice(0,5).map(b=>b.toString(16).padStart(2,'0')).join(''))};
+async function account(ph,k){
+const e=await codeMail(ph,k);
+try{return (await createUserWithEmailAndPassword(maker,e,k)).user.uid}
+catch(err){if(err.code!=='auth/email-already-in-use')throw err;return (await signInWithEmailAndPassword(maker,e,k)).user.uid}
+}
 const num=n=>Number(n).toLocaleString('en-US')+' د.ع';
 const paid=c=>c.p.reduce((a,x)=>a+x.a,c.f||0);
 const msg=t=>{const m=$('msg');if(m)m.textContent=t};
@@ -56,11 +63,13 @@ app.innerHTML=HERO+`<div class="card"><h2>تسجيل الدخول</h2>
 <input id="u" dir="ltr" placeholder="رقم الهاتف أو الإيميل"><input id="pw" type="password" placeholder="الرمز السري">
 <button id="go">دخول</button><p id="msg" role="alert"></p></div>`;
 $('go').onclick=async()=>{const u=$('u').value.trim();msg('لحظة...');
-try{await signInWithEmailAndPassword(auth,u.includes('@')?u:mail(u),$('pw').value)}catch(e){msg('الدخول ما نجح. تأكد من الرقم والرمز والإنترنت')}};
+const k=$('pw').value;
+try{if(u.includes('@'))await signInWithEmailAndPassword(auth,u,k);
+else try{await signInWithEmailAndPassword(auth,await codeMail(u,k),k)}catch(e){await signInWithEmailAndPassword(auth,mail(u),k)}}catch(e){msg('الدخول ما نجح. تأكد من الرقم والرمز والإنترنت')}};
 }
 function due(st,k){
 if(!st)return '-';
-const [y,m,d]=st.split('-').map(Number),x=new Date(y,m-1,d+30*k);
+const [y,m,d]=st.split('-').map(Number),last=new Date(y,m+k,0).getDate(),x=new Date(y,m-1+k,Math.min(d,last));
 return x.getDate()+'/'+(x.getMonth()+1)+'/'+x.getFullYear();
 }
 const key=t=>{const [d,m,y]=t.split('/').map(Number);return y*10000+m*100+d};
@@ -78,7 +87,8 @@ return {v,got};
 }
 const note=(c,x)=>{if(!x.b||!c.s||!(c.m>0))return null;
 const k=passed(c.s,key(x.b),Math.ceil((c.total-(c.f||0))/c.m)-1)+1;
-return ['ملاحظة: المبلغ مستلم بتاريخ '+x.d,'وهو تابع للشهر القديم رقم '+k+' (آخر موعد '+due(c.s,k)+')']};
+const when=key(due(c.s,k))<key(x.d)?'القديم':k>1&&key(x.d)<=key(due(c.s,k-1))?'القادم':'الحالي';
+return ['ملاحظة: المبلغ مستلم بتاريخ '+x.d,'وهو تابع للشهر '+when+' رقم '+k+' (آخر موعد '+due(c.s,k)+')']};
 const forMonth=(c,x)=>x.b&&c.s&&c.m>0?' (تسديد الشهر '+(passed(c.s,key(x.b),Math.ceil((c.total-(c.f||0))/c.m)-1)+1)+')':'';
 function plan(c){
 const n=c.m>0?Math.ceil((c.total-(c.f||0))/c.m):0;if(!n||n>120)return '';
@@ -93,13 +103,21 @@ ${edit?`<button class="alt" data-img="${c.id}" data-j="${j}">مشاركة صور
 return `<div class="card"><h2>${esc(c.name)}</h2><div class="m">${esc(c.item)} - <bdi>${esc(c.ph)}</bdi></div>
 <p>المبلغ الكلي: ${num(c.total)}<br>${c.f?`المقدمة: ${num(c.f)}<br>`:''}الواصل: ${num(paid(c))}<br><b>الباقي: ${num(c.total-paid(c))}</b><br>القسط الشهري: ${num(c.m)}</p>
 <progress max="${c.total}" value="${paid(c)}"></progress>${plan(c)}${edit&&plan(c)?`<button data-simg="${c.id}">مشاركة الجدول صورة</button><button data-spdf="${c.id}">مشاركة الجدول PDF</button>`:''}<h3>الدفعات</h3>${pays||'<div class="m">ماكو دفعات بعد</div>'}
-${edit?`<input id="a-${c.id}" inputmode="numeric" placeholder="المبلغ المستلم (أي مبلغ)"><label>تاريخ الاستلام (فارغ = اليوم)<input id="pd-${c.id}" type="date"></label><label>تسديد عن تاريخ (اختياري، لشهر قديم)<input id="bk-${c.id}" type="date"></label><p>توقيع الزبون (اختياري)</p><canvas id="sig" width="600" height="240"></canvas><button class="alt" id="sigx">مسح التوقيع</button><p>صورة وقت التسديد (اختياري)</p><label>📷 تصوير مباشر بالكاميرا<input id="cam" type="file" accept="image/*" capture="environment"></label><label>🖼 اختيار من الاستديو<input id="shot" type="file" accept="image/*"></label><p id="pm" role="alert"></p><button data-pay="${c.id}">تسجيل دفعة</button>
+${edit?`<input id="a-${c.id}" inputmode="numeric" placeholder="المبلغ المستلم (أي مبلغ)"><label>تاريخ الاستلام (فارغ = اليوم)<input id="pd-${c.id}" type="date"></label><label>تسديد عن تاريخ (اختياري، لشهر قديم أو قادم)<input id="bk-${c.id}" type="date"></label><p>توقيع الزبون (اختياري)</p><canvas id="sig" width="600" height="240"></canvas><button class="alt" id="sigx">مسح التوقيع</button><p>صورة وقت التسديد (اختياري)</p><label>📷 تصوير مباشر بالكاميرا<input id="cam" type="file" accept="image/*" capture="environment"></label><label>🖼 اختيار من الاستديو<input id="shot" type="file" accept="image/*"></label><p id="pm" role="alert"></p><button data-pay="${c.id}">تسجيل دفعة</button>
+<input id="nk" placeholder="رمز جديد للزبون (6 خانات أو أكثر)"><p id="km" role="alert"></p><button class="alt" data-reset="${c.id}">تغيير رمز الزبون</button>
 <button class="alt" data-edit="${c.id}">تعديل الزبون</button><button class="alt" data-del="${c.id}">حذف الزبون</button>`:''}</div>`;
 }
 const out='<button class="alt" id="out">خروج</button>';
 function bindOut(){$('out').onclick=()=>signOut(auth)}
-let sel=null;
+let sel=null,trash=false;
 function owner(){
+if(trash){
+app.innerHTML=`<button class="alt" id="back">رجوع لقائمة الزبائن</button><h1>سلة المحذوفات</h1>${list.filter(x=>x.del).map(x=>`<div class="card"><h2>${esc(x.name)}</h2><p>${esc(x.ph)}<br>الباقي: ${num(x.total-paid(x))}</p><button data-back="${x.id}">استرجاع</button><button class="alt" data-purge="${x.id}">حذف نهائي</button></div>`).join('')||'<p class="m">السلة فارغة</p>'}`;
+$('back').onclick=()=>{trash=false;owner()};
+app.querySelectorAll('[data-back]').forEach(b=>b.onclick=()=>setDel(list.find(x=>x.id===b.dataset.back),false));
+app.querySelectorAll('[data-purge]').forEach(b=>b.onclick=()=>purge(list.find(x=>x.id===b.dataset.purge)));
+return;
+}
 const c=list.find(x=>x.id===sel);
 const form=`<details class="card" id="frm"><summary>${c?'تعديل بيانات الزبون':'➕ إضافة زبون جديد'}</summary>
 <input id="n" placeholder="اسم الزبون"><input id="t" type="tel" placeholder="رقم الهاتف">
@@ -109,9 +127,9 @@ const form=`<details class="card" id="frm"><summary>${c?'تعديل بيانات
 <button id="add">إضافة الزبون</button><p id="msg" role="alert"></p></details>`;
 app.innerHTML=c?`<button class="alt" id="back">رجوع لقائمة الزبائن</button>${details(c,true)}${form}`
 :`<h1>لوحة صاحب المحل</h1>${form}<input id="q" placeholder="ابحث بالاسم أو الرقم">
-${list.map(x=>`<button class="alt" data-open="${x.id}">${esc(x.name)}<br><small>الباقي: ${num(x.total-paid(x))}</small></button>`).join('')||'<p class="m">ماكو زبائن بعد</p>'}${out}`;
+${list.filter(x=>!x.del).map(x=>`<button class="alt" data-open="${x.id}">${esc(x.name)}<br><small>الباقي: ${num(x.total-paid(x))}</small></button>`).join('')||'<p class="m">ماكو زبائن بعد</p>'}<button class="alt" id="bin">🗑 سلة المحذوفات (${list.filter(x=>x.del).length})</button>${out}`;
 if(c){$('back').onclick=()=>{sel=null;owner()};$('frm').hidden=true}
-else{bindOut();$('q').oninput=()=>app.querySelectorAll('[data-open]').forEach(b=>{const x=list.find(y=>y.id===b.dataset.open);b.hidden=!(x.name+x.ph).includes(digits($('q').value))});}
+else{bindOut();$('bin').onclick=()=>{trash=true;owner();scrollTo(0,0)};$('q').oninput=()=>app.querySelectorAll('[data-open]').forEach(b=>{const x=list.find(y=>y.id===b.dataset.open);b.hidden=!(x.name+x.ph).includes(digits($('q').value))});}
 app.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>{sel=b.dataset.open;owner();scrollTo(0,0)});
 $('add').onclick=add;
 const get=id=>list.find(c=>c.id===id);
@@ -124,20 +142,27 @@ app.querySelectorAll('[data-spdf]').forEach(b=>b.onclick=()=>shareSchedule(get(b
 app.querySelectorAll('[data-img]').forEach(b=>b.onclick=()=>share(get(b.dataset.img),+b.dataset.j,false));
 app.querySelectorAll('[data-pdf]').forEach(b=>b.onclick=()=>share(get(b.dataset.pdf),+b.dataset.j,true));
 app.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>edit(get(b.dataset.edit)));
+app.querySelectorAll('[data-reset]').forEach(b=>b.onclick=()=>resetCode(get(b.dataset.reset)));
 app.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>del(get(b.dataset.del)));
 }
 async function load(){list=(await getDocs(collection(db,'customers'))).docs.map(d=>({id:d.id,...d.data()}));owner()}
 async function add(){
 const c={name:$('n').value.trim(),ph:digits($('t').value),item:$('it').value,total:+$('tot').value,m:+$('mo').value,f:+$('fp').value,s:$('sd').value,p:[]},k=$('k').value;
 if(!c.name||!c.ph||k.length<6||!(c.total>0)||!(c.m>0)||!c.s||!(c.f>=0&&c.f<=c.total))return msg('املأ كل الخانات، والرمز 6 خانات على الأقل');
+if(list.some(x=>x.ph===c.ph&&x.del))return msg('هذا الرقم بسلة المحذوفات، استرجعه من هناك');
+if(list.some(x=>x.ph===c.ph))return msg('هذا الرقم مسجل مسبقاً');
 $('add').disabled=true;
-try{let r;
-try{r=await createUserWithEmailAndPassword(maker,mail(c.ph),k)}
-catch(e){if(e.code!=='auth/email-already-in-use')throw e;
-r=await signInWithEmailAndPassword(maker,mail(c.ph),k);
-if(list.some(x=>x.id===r.user.uid))throw{code:'exists'}}
-await setDoc(doc(db,'customers',r.user.uid),c);await signOut(maker);sel=r.user.uid;await load()}
-catch(e){$('add').disabled=false;msg(e.code==='exists'||e.code==='auth/invalid-credential'?'هذا الرقم مسجل مسبقاً (إذا كان محذوف استعمل رمزه القديم)':'ما انحفظ: '+e.code)}
+try{const id=await account(c.ph,k);await setDoc(doc(db,'customers',id),c);await signOut(maker);sel=id;await load()}
+catch(e){$('add').disabled=false;msg('ما انحفظ: '+e.code)}
+}
+async function resetCode(c){
+const k=$('nk').value;
+if(k.length<6){$('km').textContent='الرمز 6 خانات على الأقل';return}
+try{const id=await account(c.ph,k),{id:old,...data}=c;
+if(id===old){$('km').textContent='هذا نفس الرمز الحالي';return}
+await setDoc(doc(db,'customers',id),{...data,key:c.key||old});await deleteDoc(doc(db,'customers',old));await signOut(maker);
+sel=id;await load();alert('تغير الرمز. الرمز الجديد: '+k)}
+catch(e){$('km').textContent='ما تغير الرمز: '+(e.code||'')}
 }
 function edit(c){
 $('frm').hidden=false;$('frm').open=true;
@@ -150,11 +175,17 @@ if(!u.name||!(u.m>0)||!(u.total>0)||!(u.f>=0)||u.total<u.f+paid(c)-(c.f||0))retu
 try{await updateDoc(doc(db,'customers',c.id),u);await load()}catch(e){msg('ما انحفظ التعديل')}};
 $('frm').scrollIntoView();
 }
+async function setDel(c,v){
+try{await updateDoc(doc(db,'customers',c.id),{del:v});sel=null;if(v===false&&!list.some(x=>x.del&&x.id!==c.id))trash=false;await load()}catch(e){alert('ما تمت العملية')}
+}
 async function del(c){
-if(!confirm('تحذف '+c.name+' وكل دفعاته؟ ما ترجع'))return;
+if(confirm('تنقل '+c.name+' إلى سلة المحذوفات؟'))await setDel(c,true);
+}
+async function purge(c){
+if(!confirm('حذف نهائي للزبون '+c.name+'؟')||!confirm('متأكد؟ كل دفعاته تنمسح وما ترجع'))return;
 try{await deleteDoc(doc(db,'customers',c.id));for(const x of c.p)await dropProof(c,x);sel=null;await load()}catch(e){alert('ما انحذف')}
 }
-const proofs={},pid=(c,x)=>c.id+'_'+x.t;
+const proofs={},pid=(c,x)=>(c.key||c.id)+'_'+x.t;
 let signed=false;
 function pad(){
 const v=$('sig');if(!v)return;const g=v.getContext('2d');let down=false;signed=false;
@@ -279,10 +310,18 @@ line(546+n*56,['المجموع','',fmt(sum(due_)),fmt(sum(got)),fmt(sum(due_)-su
 text(g,'المبالغ بالدينار العراقي',450,546+(n+1)*56+30,20,'#5d6678');
 footer(g,h);send(v,'jadwal',pdf);
 }
+let stop=null;
 onAuthStateChanged(auth,async user=>{
-if(!user){sel=null;return home()}
+if(stop){stop();stop=null}
+if(!user){sel=null;trash=false;return home()}
 try{const d=await getDoc(doc(db,'customers',user.uid));
-if(d.exists()){app.innerHTML=details({id:d.id,...d.data()},false)+out;bindOut()}else await load()}
+if(d.exists()&&d.data().del){await signOut(auth);setTimeout(()=>msg('الحساب متوقف، راجع المحل'),100)}
+else if(d.exists())stop=onSnapshot(doc(db,'customers',user.uid),n=>{
+if(!n.exists()||n.data().del)return signOut(auth);
+const open=app.querySelector('details')?.open;
+app.innerHTML=details({id:n.id,...n.data()},false)+out;bindOut();
+if(open)app.querySelector('details').open=true},()=>signOut(auth));
+else await load()}
 catch(e){await signOut(auth);setTimeout(()=>msg('ما گدرنا نفتح الحساب'),100)}
 });
 </script>
