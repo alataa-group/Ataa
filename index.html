@@ -33,7 +33,7 @@ table{width:100%;border-collapse:collapse;font-size:.85rem}td,th{border:1px soli
 </head>
 <body>
 <main id="app"></main>
-<p class="m" style="text-align:center">الإصدار 11</p>
+<p class="m" style="text-align:center">الإصدار 12</p>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/3.0.1/jspdf.umd.min.js"></script>
 <script type="module">
 import {initializeApp} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-app.js";
@@ -56,7 +56,14 @@ catch(err){if(err.code!=='auth/email-already-in-use')throw err;return (await sig
 const num=n=>Number(n).toLocaleString('en-US')+' د.ع';
 const paid=c=>c.p.reduce((a,x)=>a+x.a,c.f||0);
 const msg=t=>{const m=$('msg');if(m)m.textContent=t};
-let list=[];
+let list=[],si=null;
+// كل زبون إله رمز واحد، وبيعته الأولى بالحقول الأصلية والبيعات الإضافية داخل more
+const pick=x=>({item:x.item||'',total:x.total,m:x.m,f:x.f||0,s:x.s||'',p:x.p||[]});
+const salesOf=c=>[c,...(c.more||[])].map((x,i)=>({...c,...pick(x),i}));
+const left=c=>salesOf(c).reduce((a,x)=>a+x.total-paid(x),0);
+const writeSale=(c,i,u,top={})=>updateDoc(doc(db,'customers',c.id),i?{...top,more:c.more.map((x,k)=>k===i-1?{...x,...u}:x)}:{...top,...u});
+const head=c=>`<div class="card"><h2>${esc(c.name)}</h2><p class="m"><bdi>${esc(c.ph)}</bdi><br>عدد البيعات: ${salesOf(c).length}</p><p><b>مجموع الباقي: ${num(left(c))}</b></p></div>`;
+const current=c=>{const a=salesOf(c);return a[si]||[...a].reverse().find(x=>x.total>paid(x))||a[a.length-1]};
 const HERO=`<header class="hero"><h1>مجموعة العطاء التجارية</h1>
 <p>للبيع بالنقد والتقسيط</p>
 <p>العراق، المثنى، قضاء المجد، منطقة أبو عواني</p>
@@ -104,19 +111,19 @@ function details(c,edit){
 let sum=c.f||0;
 const pays=c.p.map((x,j)=>{sum+=x.a;return `<div class="card"><b>دفعة ${j+1}</b> - ${esc(x.d)}${forMonth(c,x)}<br>المبلغ: ${num(x.a)}<br>الواصل: ${num(sum)}<br>الباقي: ${num(c.total-sum)}${note(c,x)?`<p class="m">${note(c,x).join(' ')}</p>`:''}
 ${edit?`<button class="alt" data-img="${c.id}" data-j="${j}">مشاركة صورة</button><button class="alt" data-pdf="${c.id}" data-j="${j}">مشاركة PDF</button><button class="alt" data-ed="${c.id}" data-j="${j}">تعديل الدفعة</button><button class="alt" data-rm="${c.id}" data-j="${j}">حذف الدفعة</button>`:''}</div>`}).join('');
-return `<div class="card"><h2>${esc(c.name)}</h2><div class="m">${esc(c.item)} - <bdi>${esc(c.ph)}</bdi></div>
+return `<div class="card"><h2>${esc(c.item||'بيعة '+(c.i+1))}</h2><div class="m">البيعة رقم ${c.i+1}</div>
 <p>المبلغ الكلي: ${num(c.total)}<br>${c.f?`المقدمة: ${num(c.f)}<br>`:''}الواصل: ${num(paid(c))}<br><b>الباقي: ${num(c.total-paid(c))}</b><br>القسط الشهري: ${num(c.m)}</p>
 <progress max="${c.total}" value="${paid(c)}"></progress>${plan(c)}${edit&&plan(c)?`<button data-simg="${c.id}">مشاركة الجدول صورة</button><button data-spdf="${c.id}">مشاركة الجدول PDF</button>`:''}<h3>الدفعات</h3>${pays||'<div class="m">ماكو دفعات بعد</div>'}
 ${edit?`<input id="a-${c.id}" inputmode="numeric" placeholder="المبلغ المستلم (أي مبلغ)"><label>تاريخ الاستلام (فارغ = اليوم)<input id="pd-${c.id}" type="date"></label><label>تسديد عن تاريخ (اختياري، لشهر قديم أو قادم)<input id="bk-${c.id}" type="date"></label><p>توقيع الزبون (اختياري)</p><canvas id="sig" width="600" height="240"></canvas><button class="alt" id="sigx">مسح التوقيع</button><p>صورة وقت التسديد (اختياري)</p><label>📷 تصوير مباشر بالكاميرا<input id="cam" type="file" accept="image/*" capture="environment"></label><label>🖼 اختيار من الاستديو<input id="shot" type="file" accept="image/*"></label><p id="pm" role="alert"></p><button data-pay="${c.id}">تسجيل دفعة</button>
 <input id="nk" placeholder="رمز جديد للزبون (6 خانات أو أكثر)"><p id="km" role="alert"></p><button class="alt" data-reset="${c.id}">تغيير رمز الزبون</button>
-<button class="alt" data-edit="${c.id}">تعديل الزبون</button><button class="alt" data-del="${c.id}">حذف الزبون</button>`:''}</div>`;
+<button class="alt" data-edit="${c.id}">تعديل الزبون</button>${c.more&&c.more.length?`<button class="alt" data-delsale="${c.id}">حذف هذه البيعة فقط</button>`:''}<button class="alt" data-del="${c.id}">حذف الزبون</button>`:''}</div>`;
 }
 const out='<button class="alt" id="out">خروج</button>';
 function bindOut(){$('out').onclick=()=>signOut(auth)}
 let sel=null,trash=false;
 function owner(){
 if(trash){
-app.innerHTML=`<button class="alt" id="back">رجوع لقائمة الزبائن</button><h1>سلة المحذوفات</h1>${list.filter(x=>x.del).map(x=>`<div class="card"><h2>${esc(x.name)}</h2><p>${esc(x.ph)}<br>الباقي: ${num(x.total-paid(x))}</p><button data-back="${x.id}">استرجاع</button><button class="alt" data-purge="${x.id}">حذف نهائي</button></div>`).join('')||'<p class="m">السلة فارغة</p>'}`;
+app.innerHTML=`<button class="alt" id="back">رجوع لقائمة الزبائن</button><h1>سلة المحذوفات</h1>${list.filter(x=>x.del).map(x=>`<div class="card"><h2>${esc(x.name)}</h2><p>${esc(x.ph)}<br>الباقي: ${num(left(x))}</p><button data-back="${x.id}">استرجاع</button><button class="alt" data-purge="${x.id}">حذف نهائي</button></div>`).join('')||'<p class="m">السلة فارغة</p>'}`;
 $('back').onclick=()=>{trash=false;owner()};
 app.querySelectorAll('[data-back]').forEach(b=>b.onclick=()=>setDel(list.find(x=>x.id===b.dataset.back),false));
 app.querySelectorAll('[data-purge]').forEach(b=>b.onclick=()=>purge(list.find(x=>x.id===b.dataset.purge)));
@@ -129,15 +136,17 @@ const form=`<details class="card" id="frm"><summary>${c?'تعديل بيانات
 <input id="tot" type="number" placeholder="المبلغ الكلي"><input id="fp" type="number" placeholder="المقدمة / الدفعة الأولى (إذا أكو)"><input id="mo" type="number" placeholder="القسط الشهري">
 <label>تاريخ الشراء<input id="sd" type="date"></label>
 <button id="add">إضافة الزبون</button><p id="msg" role="alert"></p></details>`;
-app.innerHTML=c?`<button class="alt" id="back">رجوع لقائمة الزبائن</button>${details(c,true)}${form}`
+const v=c&&current(c);if(v)si=v.i;
+app.innerHTML=c?`<button class="alt" id="back">رجوع لقائمة الزبائن</button>${head(c)}<button id="newsale">➕ بيع جديد لهذا الزبون</button>${salesOf(c).length>1?salesOf(c).map(x=>`<button class="alt" data-sale="${x.i}">${x.i===v.i?'◀ ':''}${x.i+1}. ${esc(x.item||'بيعة')}<br><small>الباقي: ${num(x.total-paid(x))}</small></button>`).join(''):''}${form}${details(v,true)}`
 :`<h1>لوحة صاحب المحل</h1>${form}<input id="q" placeholder="ابحث بالاسم أو الرقم">
-${list.filter(x=>!x.del).map(x=>`<button class="alt" data-open="${x.id}">${esc(x.name)}<br><small>الباقي: ${num(x.total-paid(x))}</small></button>`).join('')||'<p class="m">ماكو زبائن بعد</p>'}<button class="alt" id="bin">🗑 سلة المحذوفات (${list.filter(x=>x.del).length})</button>${out}`;
-if(c){$('back').onclick=()=>{sel=null;owner()};$('frm').hidden=true}
+${list.filter(x=>!x.del).map(x=>`<button class="alt" data-open="${x.id}">${esc(x.name)}<br><small>الباقي: ${num(left(x))}</small></button>`).join('')||'<p class="m">ماكو زبائن بعد</p>'}<button class="alt" id="bin">🗑 سلة المحذوفات (${list.filter(x=>x.del).length})</button>${out}`;
+if(c){$('back').onclick=()=>{sel=null;si=null;owner()};$('frm').hidden=true;$('newsale').onclick=()=>newSale(c);
+app.querySelectorAll('[data-sale]').forEach(b=>b.onclick=()=>{si=+b.dataset.sale;owner()})}
 else{bindOut();$('bin').onclick=()=>{trash=true;owner();scrollTo(0,0)};$('q').oninput=()=>app.querySelectorAll('[data-open]').forEach(b=>{const x=list.find(y=>y.id===b.dataset.open);b.hidden=!(x.name+x.ph).includes(digits($('q').value))});}
-app.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>{sel=b.dataset.open;owner();scrollTo(0,0)});
+app.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>{sel=b.dataset.open;si=null;owner();scrollTo(0,0)});
 $('add').onclick=add;
-const get=id=>list.find(c=>c.id===id);
-if(c){pad();if($('cam')){$('cam').onchange=()=>$('shot').value='';$('shot').onchange=()=>$('cam').value=''}c.p.forEach(x=>getProof(c,x).catch(()=>{}))}
+const raw=id=>list.find(c=>c.id===id),get=id=>current(raw(id));
+if(c){pad();if($('cam')){$('cam').onchange=()=>$('shot').value='';$('shot').onchange=()=>$('cam').value=''}v.p.forEach(x=>getProof(v,x).catch(()=>{}))}
 app.querySelectorAll('[data-pay]').forEach(b=>b.onclick=()=>pay(b));
 app.querySelectorAll('[data-ed]').forEach(b=>b.onclick=()=>editPay(get(b.dataset.ed),+b.dataset.j,b));
 app.querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>removePay(get(b.dataset.rm),+b.dataset.j));
@@ -146,18 +155,39 @@ app.querySelectorAll('[data-spdf]').forEach(b=>b.onclick=()=>shareSchedule(get(b
 app.querySelectorAll('[data-img]').forEach(b=>b.onclick=()=>share(get(b.dataset.img),+b.dataset.j,false));
 app.querySelectorAll('[data-pdf]').forEach(b=>b.onclick=()=>share(get(b.dataset.pdf),+b.dataset.j,true));
 app.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>edit(get(b.dataset.edit)));
-app.querySelectorAll('[data-reset]').forEach(b=>b.onclick=()=>resetCode(get(b.dataset.reset)));
-app.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>del(get(b.dataset.del)));
+app.querySelectorAll('[data-reset]').forEach(b=>b.onclick=()=>resetCode(raw(b.dataset.reset)));
+app.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>del(raw(b.dataset.del)));
+app.querySelectorAll('[data-delsale]').forEach(b=>b.onclick=()=>removeSale(get(b.dataset.delsale)));
 }
 async function load(){list=(await getDocs(collection(db,'customers'))).docs.map(d=>({id:d.id,...d.data()}));owner()}
 async function add(){
 const c={name:$('n').value.trim(),ph:digits($('t').value),item:$('it').value,total:+$('tot').value,m:+$('mo').value,f:+$('fp').value,s:$('sd').value,p:[]},k=$('k').value;
 if(!c.name||!c.ph||k.length<6||!(c.total>0)||!(c.m>0)||!c.s||!(c.f>=0&&c.f<=c.total))return msg('املأ كل الخانات، والرمز 6 خانات على الأقل');
 if(list.some(x=>x.ph===c.ph&&x.del))return msg('هذا الرقم بسلة المحذوفات، استرجعه من هناك');
-if(list.some(x=>x.ph===c.ph))return msg('هذا الرقم مسجل مسبقاً');
+const old=list.find(x=>x.ph===c.ph);
+if(old){sel=old.id;si=null;owner();scrollTo(0,0);return alert('هذا الزبون مسجل باسم '+old.name+'. اضغط «بيع جديد لهذا الزبون»، ما يحتاج رمز جديد.')}
 $('add').disabled=true;
-try{const id=await account(c.ph,k);await setDoc(doc(db,'customers',id),c);await signOut(maker);sel=id;await load()}
+try{const id=await account(c.ph,k);await setDoc(doc(db,'customers',id),c);await signOut(maker);sel=id;si=null;await load()}
 catch(e){$('add').disabled=false;msg('ما انحفظ: '+e.code)}
+}
+function newSale(c){
+$('frm').hidden=false;$('frm').open=true;$('frm').querySelector('summary').textContent='بيع جديد للزبون '+c.name;
+$('n').hidden=$('t').hidden=$('k').hidden=true;
+['it','tot','fp','mo','sd'].forEach(i=>$(i).value='');
+$('add').textContent='حفظ البيع الجديد';
+$('add').onclick=async()=>{
+const u={item:$('it').value.trim(),total:+$('tot').value,m:+$('mo').value,f:+$('fp').value,s:$('sd').value,p:[],t:Date.now()};
+if(!u.item||!(u.total>0)||!(u.m>0)||!u.s||!(u.f>=0&&u.f<=u.total))return msg('املأ البضاعة والمبالغ والتاريخ');
+$('add').disabled=true;
+try{await updateDoc(doc(db,'customers',c.id),{more:arrayUnion(u)});si=(c.more||[]).length+1;await load();scrollTo(0,0)}
+catch(e){$('add').disabled=false;msg('ما انحفظ البيع')}};
+$('frm').scrollIntoView();
+}
+async function removeSale(c){
+if(!confirm('تحذف بيعة «'+(c.item||c.i+1)+'» فقط؟')||!confirm('متأكد؟ دفعاتها تنمسح وما ترجع'))return;
+const o=list.find(x=>x.id===c.id),all=[pick(o),...o.more],gone=all.splice(c.i,1)[0];
+try{await updateDoc(doc(db,'customers',c.id),{...pick(all[0]),more:all.slice(1)});for(const x of gone.p||[])await dropProof(c,x);si=null;await load()}
+catch(e){alert('ما انحذفت البيعة')}
 }
 async function resetCode(c){
 const k=$('nk').value;
@@ -169,14 +199,15 @@ sel=id;await load();alert('تغير الرمز. الرمز الجديد: '+k)}
 catch(e){$('km').textContent='ما تغير الرمز: '+(e.code||'')}
 }
 function edit(c){
-$('frm').hidden=false;$('frm').open=true;
+$('frm').hidden=false;$('frm').open=true;$('frm').querySelector('summary').textContent='تعديل الزبون وهذه البيعة';
+$('n').hidden=$('t').hidden=$('k').hidden=false;
 $('n').value=c.name;$('t').value=c.ph;$('it').value=c.item;$('tot').value=c.total;$('mo').value=c.m;$('fp').value=c.f||'';$('sd').value=c.s||'';
 $('t').disabled=$('k').disabled=true;$('k').placeholder='الرمز ما يتغير من هنا';
 $('add').textContent='حفظ التعديل';
 $('add').onclick=async()=>{
-const u={name:$('n').value.trim(),item:$('it').value,total:+$('tot').value,m:+$('mo').value,f:+$('fp').value,s:$('sd').value};
-if(!u.name||!(u.m>0)||!(u.total>0)||!(u.f>=0)||u.total<u.f+paid(c)-(c.f||0))return msg('تأكد من الاسم والمبالغ (الكلي مو أقل من الواصل)');
-try{await updateDoc(doc(db,'customers',c.id),u);await load()}catch(e){msg('ما انحفظ التعديل')}};
+const name=$('n').value.trim(),u={item:$('it').value,total:+$('tot').value,m:+$('mo').value,f:+$('fp').value,s:$('sd').value};
+if(!name||!(u.m>0)||!(u.total>0)||!(u.f>=0)||u.total<u.f+paid(c)-(c.f||0))return msg('تأكد من الاسم والمبالغ (الكلي مو أقل من الواصل)');
+try{await writeSale(c,c.i,u,{name});await load()}catch(e){msg('ما انحفظ التعديل')}};
 $('frm').scrollIntoView();
 }
 async function setDel(c,v){
@@ -187,7 +218,7 @@ if(confirm('تنقل '+c.name+' إلى سلة المحذوفات؟'))await setDe
 }
 async function purge(c){
 if(!confirm('حذف نهائي للزبون '+c.name+'؟')||!confirm('متأكد؟ كل دفعاته تنمسح وما ترجع'))return;
-try{await deleteDoc(doc(db,'customers',c.id));for(const x of c.p)await dropProof(c,x);sel=null;await load()}catch(e){alert('ما انحذف')}
+try{await deleteDoc(doc(db,'customers',c.id));for(const s of salesOf(c))for(const x of s.p)await dropProof(c,x);sel=null;await load()}catch(e){alert('ما انحذف')}
 }
 const proofs={},pid=(c,x)=>(c.key||c.id)+'_'+x.t;
 let signed=false;
@@ -213,12 +244,12 @@ return proofs[id]||null;
 }
 const dropProof=async(c,x)=>{if(x.pf){delete proofs[pid(c,x)];try{await deleteDoc(doc(db,'proofs',pid(c,x)))}catch(e){}}};
 async function savePays(c,p){
-try{await updateDoc(doc(db,'customers',c.id),{p});await load();return true}
+try{await writeSale(c,c.i,{p});await load();return true}
 catch(e){$('pm').textContent='ما انحفظ، تأكد من الإنترنت';return false}
 }
 const amount=id=>+digits($(id).value).replace(/[,٬.\s]/g,'');
 async function pay(b){
-const c=list.find(x=>x.id===b.dataset.pay),a=amount('a-'+c.id),max=c.total-paid(c);
+const c=current(list.find(x=>x.id===b.dataset.pay)),a=amount('a-'+c.id),max=c.total-paid(c);
 if(!(a>0)||a>max){$('pm').textContent='اكتب مبلغ من 1 إلى '+num(max);return}
 b.disabled=true;
 const w=$('pd-'+c.id).value,d=w?w.split('-').reverse().join('/'):new Date().toLocaleDateString('en-GB');
@@ -322,9 +353,9 @@ try{const d=await getDoc(doc(db,'customers',user.uid));
 if(d.exists()&&d.data().del){await signOut(auth);setTimeout(()=>msg('الحساب متوقف، راجع المحل'),100)}
 else if(d.exists())stop=onSnapshot(doc(db,'customers',user.uid),n=>{
 if(!n.exists()||n.data().del)return signOut(auth);
-const open=app.querySelector('details')?.open;
-app.innerHTML=details({id:n.id,...n.data()},false)+out;bindOut();
-if(open)app.querySelector('details').open=true},()=>signOut(auth));
+const open=[...app.querySelectorAll('details')].map(d=>d.open),c={id:n.id,...n.data()};
+app.innerHTML=head(c)+salesOf(c).map(x=>details(x,false)).join('')+out;bindOut();
+app.querySelectorAll('details').forEach((d,i)=>d.open=!!open[i])},()=>signOut(auth));
 else await load()}
 catch(e){await signOut(auth);setTimeout(()=>msg('ما گدرنا نفتح الحساب'),100)}
 });
